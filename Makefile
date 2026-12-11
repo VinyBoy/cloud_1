@@ -1,48 +1,94 @@
-INVENTORY = ansible/inventory.ini
-PLAYBOOK = ansible/playbook.yml
-HOST = cloud
-VPS = root@51.159.167.75
-PROJECT_DIR = /opt/cloud-1
-SSH_KEY = /home/vnieto-j/.ssh/id_rsa
-SSH_OPTIONS = -o IdentitiesOnly=yes -i $(SSH_KEY)
 
-.PHONY: help ping deploy deploy-vault syntax inventory ssh ps logs restart
+.DEFAULT_GOAL := help
+
+# Local environment
+PYTHON          ?= python3
+VENV            := .venv
+VENV_READY      := $(VENV)/.installed
+REQUIREMENTS    := requirements.txt
+
+# Ansible executables
+ANSIBLE         := $(VENV)/bin/ansible
+ANSIBLE_PLAYBOOK := $(VENV)/bin/ansible-playbook
+ANSIBLE_INVENTORY := $(VENV)/bin/ansible-inventory
+
+# Ansible configuration
+INVENTORY       ?= ansible/inventory.ini
+PLAYBOOK        ?= ansible/playbook.yml
+HOST            ?= cloud
+
+VAULT_ARGS      ?= --ask-vault-pass
+SSH_ARGS        ?=
+
+# Direct SSH maintenance
+VPS             ?= root@51.159.142.102
+PROJECT_DIR     ?= /opt/cloud-1
+SSH_OPTIONS     ?=
+
+.PHONY: help setup ping deploy deploy-vault syntax inventory \
+        ssh ps logs restart clean-local
 
 help:
-	@echo "Available commands:"
-	@echo "  make ping          - Test Ansible connection"
-	@echo "  make deploy        - Run Ansible playbook without Vault"
-	@echo "  make deploy-vault  - Run Ansible playbook with Ansible Vault"
-	@echo "  make syntax        - Check Ansible playbook syntax"
-	@echo "  make inventory     - Show Ansible inventory"
-	@echo "  make ssh           - Connect to VPS"
-	@echo "  make ps            - Show Docker Compose containers on VPS"
-	@echo "  make logs          - Show Docker Compose logs on VPS"
-	@echo "  make restart       - Restart Docker Compose stack on VPS"
+	@echo "Cloud-1 - Available commands:"
+	@echo ""
+	@echo "  make setup        Install local dependencies"
+	@echo "  make ping         Test Ansible connection"
+	@echo "  make deploy       Deploy the infrastructure"
+	@echo "  make syntax       Check playbook syntax"
+	@echo "  make inventory    Show inventory graph"
+	@echo "  make ssh          Connect to the VPS"
+	@echo "  make ps           Show running containers"
+	@echo "  make logs         Show container logs"
+	@echo "  make restart      Restart the stack"
+	@echo "  make clean-local  Remove local virtualenv"
 
-ping:
-	SSH_AUTH_SOCK= ansible -i $(INVENTORY) $(HOST) -m ping --ask-pass --ask-vault-pass
+# Local bootstrap
 
-deploy:
-	SSH_AUTH_SOCK= ansible-playbook -i $(INVENTORY) $(PLAYBOOK) --ask-pass --ask-vault-pass
+setup: $(VENV_READY)
 
-deploy-vault:
-	SSH_AUTH_SOCK= ansible-playbook -i $(INVENTORY) $(PLAYBOOK) --ask-pass --ask-vault-pass
+$(VENV_READY): $(REQUIREMENTS)
+	$(PYTHON) -m venv "$(VENV)"
+	$(VENV)/bin/python -m pip install -r "$(REQUIREMENTS)"
+	touch "$@"
 
-syntax:
-	ansible-playbook $(PLAYBOOK) --syntax-check
+# Ansible
 
-inventory:
-	ansible-inventory -i $(INVENTORY) --list --ask-vault-pass
+ping: setup
+	$(ANSIBLE) -i "$(INVENTORY)" $(HOST) -m ping \
+		$(SSH_ARGS) $(VAULT_ARGS)
+
+deploy: setup
+	$(ANSIBLE_PLAYBOOK) -i "$(INVENTORY)" "$(PLAYBOOK)" \
+		--limit "$(HOST)" $(SSH_ARGS) $(VAULT_ARGS)
+
+deploy-vault: deploy
+
+syntax: setup
+	$(ANSIBLE_PLAYBOOK) -i "$(INVENTORY)" "$(PLAYBOOK)" \
+		--syntax-check $(VAULT_ARGS)
+
+inventory: setup
+	$(ANSIBLE_INVENTORY) -i "$(INVENTORY)" \
+		--graph $(VAULT_ARGS)
+
+# Remote maintenance
 
 ssh:
-	SSH_AUTH_SOCK= ssh $(SSH_OPTIONS) $(VPS)
+	ssh $(SSH_OPTIONS) "$(VPS)"
 
 ps:
-	SSH_AUTH_SOCK= ssh $(SSH_OPTIONS) $(VPS) "cd $(PROJECT_DIR) && docker compose ps"
+	ssh $(SSH_OPTIONS) "$(VPS)" \
+		"cd $(PROJECT_DIR) && docker compose ps"
 
 logs:
-	SSH_AUTH_SOCK= ssh $(SSH_OPTIONS) $(VPS) "cd $(PROJECT_DIR) && docker compose logs --tail=100"
+	ssh $(SSH_OPTIONS) "$(VPS)" \
+		"cd $(PROJECT_DIR) && docker compose logs --tail=100"
 
 restart:
-	SSH_AUTH_SOCK= ssh $(SSH_OPTIONS) $(VPS) "cd $(PROJECT_DIR) && docker compose restart"
+	ssh $(SSH_OPTIONS) "$(VPS)" \
+		"cd $(PROJECT_DIR) && docker compose restart"
+
+# Local cleanup
+
+clean-local:
+	rm -rf "$(VENV)"

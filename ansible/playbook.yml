@@ -1,6 +1,7 @@
 - name: Deploy Cloud-1 infrastucture #Nom du playbook
   hosts: cloud #cible les hosts cloud dans le inventory
   become: true #droit admin sur vps
+  gather_facts: true
 
   roles:
     - common #update, paquetes de bases, timezones, dossiers

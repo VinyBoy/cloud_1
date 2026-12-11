@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Local environment
+.env
+.env.local
+
+# Ansible
+*.retry
+.vault_pass
+.vault_password
+vault_password.txt
+
+# Private SSH keys
+id_rsa
+id_ed25519
+*.pem
